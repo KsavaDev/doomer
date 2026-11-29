@@ -10,6 +10,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 
 #include "../../../app/config.h"
 #include "../../../app/shader.h"
@@ -18,14 +19,13 @@
 
 /*********************** MAIN ************************/
 
-typedef unsigned long ID;
-
 typedef struct GL_Backend
 {
   GLuint vao, vbo, ebo, texture;
   GLuint shader_program;
 	
 	void (*delete_buffers)(struct GL_Backend*);
+	void (*gl_log)(char*, ...);
 } GL_Backend;
 
 void gl_delete_buffers(GL_Backend *backend);
@@ -55,7 +55,7 @@ typedef struct XApp
   void               (*draw)         (XImage, Camera, Mouse, Flashlight, GLuint, GLuint, GLuint, vec2f, bool);
   int                (*error_handler)(Display*, XErrorEvent*);
 
-	//void							 (*log)					 (char*);
+	void							 (*log)					 (char*, ...);
 } XApp;
 
 XApp       *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool windowed);
@@ -63,11 +63,12 @@ GL_Backend *XApp_gl_init(int w, int h, Display *display, Window window, XVisualI
 void        XApp_destroy(XApp* app);
 void        XApp_draw(XImage image, Camera camera, Mouse mouse, Flashlight flashlight, GLuint shader_program, GLuint vao, GLuint texture, vec2f window_size, bool mirror);
 int         XApp_error_handler(Display *display, XErrorEvent *error_event);
-//void XApp_log(char *name);
+void			  XApp_log(char *fmt, ...);
 
 /*********************** UTILITIES ************************/
 
 vec2f get_cursor_position(Display *display);
 Window select_window(Display *display);
+void X_log(char *name, char *fmt, va_list ap);
 
 #endif // X11_BACKEND

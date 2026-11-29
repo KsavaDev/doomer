@@ -3,10 +3,14 @@
 #include "X11_screenshot.h"
 
 GL_Backend *XApp_gl_init(int w, int h, Display *display, Window window, XVisualInfo *visual_info, Shader *vert, Shader *frag, X11_screenshot *X11_screenshot);
-void XApp_log(char *name);
+void X_log(char *name, char *fmt, va_list ap);
+void XApp_log(char *fmt, ...);
+void gl_log(char *fmt, ...);
+
 
 XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool windowed)
 {
+	XApp_log("Initializing XApp.");
   XApp *app = calloc(1, sizeof(XApp));
   if (app == NULL)
   {
@@ -31,7 +35,7 @@ XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool
 
   short rate = XRRConfigCurrentRate(screen_config);
 
-  printf("Screen rate: %d\n", rate);
+  XApp_log("Screen rate: %d.", rate);
 
   int screen = XDefaultScreen(display);
   
@@ -44,10 +48,10 @@ XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool
     {
       fprintf(stderr, "Invalid GLX version. Required >=1.3\n");
     }
-		printf("GLX Version: %d.%d\n", *maj, *min);
+		XApp_log("GLX Version: %d.%d.", *maj, *min);
 	}
 
-	printf("%s\n", glXQueryExtensionsString(display, screen));
+	XApp_log("%s.", glXQueryExtensionsString(display, screen));
 
   free(maj);
   free(min);
@@ -67,9 +71,9 @@ XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool
     exit(1);
   }
 
-  printf("Visual %lu selected\n", visual_info->visualid);
+  XApp_log("Visual %lu selected.", visual_info->visualid);
 
-  printf("Initializing XSetWindowAttributes.\n");
+  XApp_log("Initializing XSetWindowAttributes.");
   XSetWindowAttributes *set_window_attributes = malloc(sizeof(XSetWindowAttributes));
 
   set_window_attributes->colormap = XCreateColormap(display, DefaultRootWindow(display), visual_info->visual, AllocNone);
@@ -82,11 +86,11 @@ XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool
     set_window_attributes->save_under = 1;
   }
 
-  printf("Initializing XWindowAttributes.\n");
+  XApp_log("Initializing XWindowAttributes.");
   XWindowAttributes *window_attributes = calloc(1, sizeof(XWindowAttributes));
   XGetWindowAttributes(display, DefaultRootWindow(display), window_attributes);
 
-  printf("Creating Window.\n");
+  XApp_log("Creating Window.");
   Window window = XCreateWindow(display, DefaultRootWindow(display),
                                  0, 0, 
                                  window_attributes->width, window_attributes->height, 0,
@@ -94,30 +98,30 @@ XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool
                                  CWColormap | CWEventMask | CWOverrideRedirect | CWSaveUnder,
                                  set_window_attributes);
   
-  printf("Creating new X11_screenshot.\n");
+  XApp_log("Creating new X11_screenshot.");
   X11_screenshot *X11_screenshot = X11_screenshot_new(display, tracking_window);
-  printf("Done creating new X11_screenshot.\n");
+  XApp_log("Done creating new X11_screenshot.");
 
-  printf("Mapping Window.\n");
+  XApp_log("Mapping Window.");
   XMapWindow(display, window);
 
-  printf("Creating XClassHint and setting it.\n");
+  XApp_log("Creating XClassHint and setting it.");
   XClassHint hints = {.res_name = name, .res_class = c_class};
 
   XStoreName(display, window, name);
   XSetClassHint(display, window, &hints);
 
-  printf("Creating Atom delete_message.\n");
+  XApp_log("Creating Atom delete_message.");
   Atom delete_message = XInternAtom(display, "WM_DELETE_WINDOW", 0);
 
-  printf("Setting WM protocols.\n");
+  XApp_log("Setting WM protocols.");
   XSetWMProtocols(display, window, &delete_message, 1);
 
 
-  printf("Reading shader files.\n");
+  XApp_log("Reading shader files.");
   Shader *vertex_shader = shader_read("src/shaders/vert.glsl");
   Shader *fragment_shader = shader_read("src/shaders/frag.glsl");
-  printf("Done reading shader files.\n");
+  XApp_log("Done reading shader files.");
 
   int w = X11_screenshot->image->width;
   int h = X11_screenshot->image->height;
@@ -145,17 +149,17 @@ GL_Backend *XApp_gl_init(int w, int h, Display *display, Window window, XVisualI
 {
   GL_Backend *gl_backend = calloc(1, sizeof(GL_Backend));
 
-  printf("Creating GLX Context.\n");
+  gl_log("Creating GLX Context.");
 	GLXContext context = glXCreateContext(display, visual_info, NULL, GL_TRUE);
   glXMakeCurrent(display, window, context);
 
-  printf("Creating new shader_program.\n");
+  gl_log("Creating new shader_program.");
   GLuint shader_program = shader_new_program(vertex_shader, fragment_shader);
 
-  printf("Creating vao, vbo, ebo.\n");
+  gl_log("Creating vao, vbo, ebo.");
   GLuint vao, vbo, ebo;
 
-  printf("Creating vertices_foo.\n");
+  gl_log("Creating vertices_foo.");
   GLfloat vertices_foo[4][5] = 
   {
     {w, 0, 0.0, 1.0, 1.0},
@@ -164,7 +168,7 @@ GL_Backend *XApp_gl_init(int w, int h, Display *display, Window window, XVisualI
     {0, 0, 0.0, 0.0, 1.0}
   };
 
-  printf("Creating indices.\n");
+  gl_log("Creating indices.");
   GLuint indices[6] = 
   {
     0, 1, 3,
@@ -337,8 +341,26 @@ Window select_window(Display *display)
   return root;
 }
 
-// omg variadic arguments in C is so annoying...
-// TODO: implement A NORMAL log function with variadic arguments
-void XApp_log(char *name)
+void gl_log(char *fmt, ...)
 {
+	va_list ap;
+	va_start(ap, fmt);
+	X_log("GL", fmt, ap);
+	va_end(ap);
+}
+
+void XApp_log(char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	X_log("XApp", fmt, ap);
+	va_end(ap);
+}
+
+// omg variadic arguments in C is so annoying...
+void X_log(char *name, char *fmt, va_list ap)
+{
+	fprintf(stdout, "[%s]: ", name);
+	vfprintf(stdout, fmt, ap);
+	fprintf(stdout, "\n");
 }
