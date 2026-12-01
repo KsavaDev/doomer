@@ -39,5 +39,4 @@ WM get_WM()
 		return X11;
 	if (strcmp(wm, "wayland") == 0)
 		return WAYLAND;
-	else return DE;
 }

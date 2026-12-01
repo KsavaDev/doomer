@@ -46,224 +46,68 @@ int main(void)
   printf("Using config: \n");
   config_print(def_conf, "default_config");
 
-  long event_mask = ButtonPressMask 
-									| ButtonReleaseMask 
-									| KeyPressMask 
-									| KeyReleaseMask 
-									| PointerMotionMask 
-									| ExposureMask 
-									| ClientMessage;
+	WM wm = get_WM();
 
-  XApp *app = XApp_init(&def_conf, "doomer", "doomer", event_mask, windowed);
-
-  app->gl_init       = XApp_gl_init;
-  app->init          = XApp_init;
-  app->draw          = XApp_draw;
-  app->error_handler = XApp_error_handler;
-  app->destroy       = XApp_destroy;
-
-	app->gl_backend->delete_buffers = gl_delete_buffers;
-
-	Display *display           = app->display;
-	Window window              = app->window;
-	short rate                 = app->rate;
-	X11_screenshot *screenshot = app->screenshot;
-	Atom delete_message       = app->delete_message;
-
-	GLuint vao            = app->gl_backend->vao;
-	GLuint vbo            = app->gl_backend->vbo;
-	GLuint texture        = app->gl_backend->texture;
-	GLuint shader_program = app->gl_backend->shader_program;
-
-  bool quitting = false;
-
-  Camera *camera = calloc(1, sizeof(Camera));
-  camera->scale = 1.0;
-  vec2f pos = get_cursor_position(display);
-
-  Mouse *mouse = calloc(1, sizeof(Mouse));
-  mouse->curr = pos;
-  mouse->prev = pos;
-  Flashlight *flashlight = calloc(1, sizeof(Flashlight));
-  flashlight->is_enabled = false;
-  flashlight->radius = 200.0;
-  bool mirror = false;
-
-  float dt = 1.0 / rate;
-  Window origin_window;
-  int revert_to_return;
-  XGetInputFocus(display, &origin_window, &revert_to_return);
-
-  while (!quitting)
-  {
-    if (!windowed)
-    {
-      XSetInputFocus(display, window, RevertToParent, CurrentTime);
-    }
-
-    XWindowAttributes wa;
-    XGetWindowAttributes(display, window, &wa);
-    glViewport(0, 0, wa.width, wa.height);
-
-    XEvent event;
-    while (XPending(display) > 0)
-    {
-      XNextEvent(display, &event);
-
-      switch(event.type)
-      {
-        case MotionNotify:
-				{
-          mouse->curr = vec2(event.xmotion.x, event.xmotion.y);
-
-          if (mouse->drag)
-          {
-            vec2f delta = vec2f_sub(world(*camera, mouse->prev), world(*camera, mouse->curr));
-            vec2f_add_assign(&camera->position, delta);
-
-            camera->velocity = vec2f_mul_scalar(delta, rate);
-          }
-
-          mouse->prev = mouse->curr;
-          break;
-				}
-        case ClientMessage:
-				{
-          if ((Atom)(event.xclient.data.l[0]) == delete_message)
-          {
-            quitting = true;
-          }
-          break;
-				}
-        case KeyPress:
-        {
-          KeySym key = XLookupKeysym(&event.xkey, 0);
-
-          switch (key)
-          {
-						case XK_equal:  
-						{
-							zoom_in(event.xkey.state, ControlMask, flashlight, camera, def_conf, *mouse); 
-							break;
-						}
-            case XK_minus:
-						{
-							zoom_out(event.xkey.state, ControlMask, flashlight, camera, def_conf, *mouse);
-							break;
-						}
-            case XK_0:
-						{
-              camera->scale = 1.0;
-              camera->delta_scale = 0.0;
-              camera->position = vec2(0.0, 0.0);
-              camera->velocity = vec2(0.0, 0.0);
-              mirror = false;
-              break;
-						}
-            case XK_q:
-            case XK_Escape:
-              quitting = true;
-              break;
-            // TODO: implement XK_r -- reloading shaders
-            // TODO: implement XK_m -- mirroring X11_screenshot
-            case XK_f:
-						{
-              flashlight->is_enabled = !flashlight->is_enabled;
-              break;
-						}
-          }
-					break;
-        }
-        case ButtonPress:
-				{
-          switch(event.xbutton.button)
-          {
-            case Button1:
-						{
-              mouse->prev = mouse->curr;
-              mouse->drag = true;
-              camera->velocity = vec2(0.0, 0.0);
-              break;
-						}
-            case Button4: 
-						{
-							zoom_in(event.xkey.state, ControlMask, flashlight, camera, def_conf, *mouse);
-							break;
-						}
-            case Button5: 
-						{
-							zoom_out(event.xkey.state, ControlMask, flashlight, camera, def_conf, *mouse);
-							break;
-						}
-          }
-          break;
-				}
-        case ButtonRelease:
-				{
-          switch(event.xbutton.button)
-          {
-            case Button1:
-              mouse->drag = false;
-              break;
-          }
-          break;
-				}
-      }
-    }
-
-    camera_update(camera, def_conf, dt, *mouse, vec2(wa.width, wa.height));
-    flashlight_update(flashlight, dt);
-
-    XApp_draw(*screenshot->image, 
-							*camera, 
-							*mouse, 
-							*flashlight, 
-							shader_program, 
-							vao, 
-							texture, 
-							vec2(wa.width, wa.height), 
-							mirror);
-
-    glXSwapBuffers(display, window);
-    glFinish();
-
-#ifdef LIVE
-    X11_screenshot_refresh(screenshot, display, app->tracking_window);
-
-    int w = screenshot->image->width;
-    int h = screenshot->image->height;
-
-    GLfloat vertices[4][5] = 
-    {
-      {w, 0, 0.0, 1.0, 1.0},
-      {w, h, 0.0, 1.0, 0.0},
-      {0, h, 0.0, 0.0, 0.0},
-      {0, 0, 0.0, 0.0, 1.0}
-    };
-
-    GLuint indices[6] = 
-    {
-      0, 1, 3,
-      1, 2, 3
-    };
-
-    glBindBuffer(GL_ARRAY_BUFFER, app->gl_backend->vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(vertices)), vertices, GL_STATIC_DRAW);
-    glTexImage2D(GL_TEXTURE_2D, 
-                 0, GL_RGB, 
-                 app->screenshot->image->width, app->screenshot->image->height,
-                 0, GL_RGBA, GL_UNSIGNED_BYTE, app->screenshot->image->data);
-#endif
-  }
-
-
-  printf("Freed allocated structures.\n");
-  XSetInputFocus(display, origin_window, RevertToParent, CurrentTime);
-  XSync(display, 0);
-
-
-  free(mouse);
-  free(camera);
-  free(flashlight);
-  XApp_destroy(app);
+	if (wm == X11)
+	{
+		long event_mask = ButtonPressMask 
+										| ButtonReleaseMask 
+										| KeyPressMask 
+										| KeyReleaseMask 
+										| PointerMotionMask 
+										| ExposureMask 
+										| ClientMessage;
+	
+	  XApp *app = XApp_init(&def_conf, "doomer", "doomer", event_mask, windowed);
+	
+	  //app->gl_init       = XApp_gl_init;
+	  //app->init          = XApp_init;
+	  //app->draw          = XApp_draw;
+	  //app->error_handler = XApp_error_handler;
+	  //app->destroy       = XApp_destroy;
+	
+		//app->gl_backend->delete_buffers = gl_delete_buffers;
+	
+		Display *display           = app->display;
+		Window window              = app->window;
+		short rate                 = app->rate;
+		X11_screenshot *screenshot = app->screenshot;
+		Atom delete_message        = app->delete_message;
+	
+		GLuint vao            = app->gl_backend->vao;
+		GLuint vbo            = app->gl_backend->vbo;
+		GLuint texture        = app->gl_backend->texture;
+		GLuint shader_program = app->gl_backend->shader_program;
+	
+	  bool quitting = false;
+	
+	  Camera *camera = calloc(1, sizeof(Camera));
+	  camera->scale = 1.0;
+	  vec2f pos = get_cursor_position(display);
+	
+	  Mouse *mouse = calloc(1, sizeof(Mouse));
+	  mouse->curr = pos;
+	  mouse->prev = pos;
+	  Flashlight *flashlight = calloc(1, sizeof(Flashlight));
+	  flashlight->is_enabled = false;
+	  flashlight->radius = 200.0;
+	  bool mirror = false;
+	
+	  float dt = 1.0 / rate;
+	  Window origin_window;
+	  int revert_to_return;
+	  XGetInputFocus(display, &origin_window, &revert_to_return);
+	
+		XApp_event_loop(app, camera, mouse, flashlight, def_conf, dt, quitting, windowed, mirror);
+	
+	  printf("Freed allocated structures.\n");
+	  XSetInputFocus(display, origin_window, RevertToParent, CurrentTime);
+	  XSync(display, 0);
+	
+	
+	  free(mouse);
+	  free(camera);
+	  free(flashlight);
+	  XApp_destroy(app);
+	}
 }

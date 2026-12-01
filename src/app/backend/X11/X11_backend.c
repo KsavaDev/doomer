@@ -1,11 +1,9 @@
 #define GL_GLEXT_PROTOTYPES
 #include "X11_backend.h"
 #include "X11_screenshot.h"
+#include "../../doomer.h"
 
-GL_Backend *XApp_gl_init(int w, int h, Display *display, Window window, XVisualInfo *visual_info, Shader *vert, Shader *frag, X11_screenshot *X11_screenshot);
 void X_log(char *name, char *fmt, va_list ap);
-void XApp_log(char *fmt, ...);
-void gl_log(char *fmt, ...);
 
 
 XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool windowed)
@@ -139,11 +137,13 @@ XApp *XApp_init(Config *config, char *name, char *c_class, long event_mask, bool
   app->height = h;
 	app->rate = rate;
 	app->screen = screen;
+	app->windowed = windowed;
 
   app->gl_backend = XApp_gl_init(w, h, display, app->window, visual_info, app->vert, app->frag, app->screenshot);
 
   return app;
 }
+
 
 GL_Backend *XApp_gl_init(int w, int h, Display *display, Window window, XVisualInfo *visual_info, Shader *vertex_shader, Shader *fragment_shader, X11_screenshot *X11_screenshot)
 {
@@ -244,10 +244,169 @@ void XApp_destroy(XApp *app)
   free((void *)app);
 }
 
+void XApp_key_press_handler(XEvent event, Camera *camera, Flashlight *flashlight, Config config, Mouse *mouse, bool *quitting, 
+														void (*on_equal_key_press_func)(unsigned int, long, Flashlight*, Camera*, Config, Mouse), 
+														void (*on_minus_key_press_func)(unsigned int, long, Flashlight*, Camera*, Config, Mouse))
+{
+
+	KeySym key = XLookupKeysym(&event.xkey, 0);
+
+	switch (key)
+	{	
+		case XK_equal: on_equal_key_press_func(event.xkey.state, ControlMask, flashlight, camera, config, *mouse); break;
+		case XK_minus: on_minus_key_press_func(event.xkey.state, ControlMask, flashlight, camera, config, *mouse); break;
+		case XK_0:
+		{
+  	  camera->delta_scale = 0.0;
+  	  camera->position = vec2(0.0, 0.0);
+  	  camera->velocity = vec2(0.0, 0.0);
+  	  camera->scale = 1.0;
+			// mirror = false;
+			break;
+		}
+		case XK_q:
+  	case XK_Escape:
+  	  *quitting = true;
+  	  break;
+  	// TODO: implement XK_r -- reloading shaders
+  	// TODO: implement XK_m -- mirroring X11_screenshot
+  	case XK_f:
+		{
+  	  flashlight->is_enabled = !flashlight->is_enabled;
+			break;
+		}
+	}
+}
+
+void XApp_button_press_handler(XEvent event, Mouse *mouse, Camera *camera, Flashlight *flashlight, Config config, 
+															 void (*on_button_4_press_func)(unsigned int, long, Flashlight*, Camera*, Config, Mouse), 
+															 void (*on_button_5_press_func)(unsigned int, long, Flashlight*, Camera*, Config, Mouse))
+{
+	switch(event.xbutton.button)
+	{
+		case Button1:
+		{
+  	  mouse->prev = mouse->curr;
+  	  mouse->drag = true;
+  	  camera->velocity = vec2(0.0, 0.0);
+  	  break;
+		}
+  	case Button4: on_button_4_press_func(event.xkey.state, ControlMask, flashlight, camera, config, *mouse); break;
+  	case Button5: on_button_5_press_func(event.xkey.state, ControlMask, flashlight, camera, config, *mouse); break;
+	}
+}
+
+void XApp_button_release_handler(XEvent event, Mouse *mouse)
+{
+	switch(event.xbutton.button)
+  {
+    case Button1:
+      mouse->drag = false;
+      break;
+  }
+}
+
+void XApp_motion_notify_handler(XEvent event, Mouse *mouse, Camera *camera, short rate)
+{
+	mouse->curr = vec2(event.xmotion.x, event.xmotion.y);
+
+	if (mouse->drag)
+	{
+		vec2f delta = vec2f_sub(world(*camera, mouse->prev), world(*camera, mouse->curr));
+
+		vec2f_add_assign(&camera->position, delta);
+
+		camera->velocity = vec2f_mul_scalar(delta, rate);
+	}
+
+	mouse->prev = mouse->curr;
+}
+
+void XApp_client_message(XEvent event, unsigned long delete_message, bool *quitting)
+{
+	if ((Atom)(event.xclient.data.l[0]) == delete_message)
+  {
+    *quitting = true;
+  }
+}
+
+void XApp_event_loop(XApp *app, Camera *camera, Mouse *mouse, Flashlight *flashlight, Config def_conf, double dt, bool quitting, bool windowed, bool mirror)
+{
+	while (!quitting)
+  {
+		if (!windowed)
+  	{
+  	  XSetInputFocus(app->display, app->window, RevertToParent, CurrentTime);
+  	}
+
+  	XWindowAttributes wa;
+  	XGetWindowAttributes(app->display, app->window, &wa);
+  	glViewport(0, 0, wa.width, wa.height);
+
+  	XEvent event;
+  	while (XPending(app->display) > 0)
+  	{
+  	  XNextEvent(app->display, &event);
+
+  	  switch(event.type)
+  	  {
+  	    case MotionNotify:  XApp_motion_notify_handler(event, mouse, camera, app->rate); break;
+  	    case ClientMessage: XApp_client_message(event, app->delete_message, &quitting); break;
+  	    case KeyPress:      XApp_key_press_handler(event, camera, flashlight, def_conf, mouse, &quitting, zoom_in, zoom_out); break;
+  	    case ButtonPress:   XApp_button_press_handler(event, mouse, camera, flashlight, def_conf, zoom_in, zoom_out); break;
+  	    case ButtonRelease: XApp_button_release_handler(event, mouse); break;
+  	  }
+  	}
+
+  	camera_update(camera, def_conf, dt, *mouse, vec2(wa.width, wa.height));
+  	flashlight_update(flashlight, dt);
+
+  	XApp_draw(*app->screenshot->image, 
+						*camera, 
+						*mouse, 
+						*flashlight, 
+						app->gl_backend->shader_program, 
+						app->gl_backend->vao, 
+						app->gl_backend->texture, 
+						vec2(wa.width, wa.height), 
+						mirror);
+ 
+  	glXSwapBuffers(app->display, app->window);
+  	glFinish();
+
+#ifdef LIVE
+    X11_screenshot_refresh(screenshot, app->display, app->tracking_window);
+
+    int w = screenshot->image->width;
+    int h = screenshot->image->height;
+
+    GLfloat vertices[4][5] = 
+    {
+      {w, 0, 0.0, 1.0, 1.0},
+      {w, h, 0.0, 1.0, 0.0},
+      {0, h, 0.0, 0.0, 0.0},
+      {0, 0, 0.0, 0.0, 1.0}
+    };
+
+    GLuint indices[6] = 
+    {
+      0, 1, 3,
+      1, 2, 3
+    };
+
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(sizeof(vertices)), vertices, GL_STATIC_DRAW);
+    glTexImage2D(GL_TEXTURE_2D, 
+                 0, GL_RGB, 
+                 screenshot->image->width, screenshot->image->height,
+                 0, GL_RGBA, GL_UNSIGNED_BYTE, screenshot->image->data);
+#endif
+  }
+}
 
 void XApp_draw(XImage image, Camera camera, Mouse mouse, Flashlight flashlight, GLuint shader_program, GLuint vao, GLuint texture, vec2f window_size, bool mirror)
 {
-  glClearColor(0.1, 0.1, 0.1, 1.0);
+  glClearColor(0.094118, 0.094118, 0.094118, 1.0); // #181818FF
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
   glUseProgram(shader_program);
