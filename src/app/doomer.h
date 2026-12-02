@@ -5,14 +5,13 @@
 
 #include "../util/la.h"
 #include "navigation.h"
-#include <X11/Xlib.h>
-#include <wlroots-0.21/wlr/types/wlr_output.h>
+#ifdef X11
+#  include <X11/Xlib.h>
+#endif
 
-typedef enum _WM
-{
-	X11,
-	WAYLAND,
-} WM;
+#ifdef WAYLAND
+#  include <wlroots-0.21/wlr/types/wlr_output.h>
+#endif
 
 /*
  * Structural abstraction of a captured full-screen image.
@@ -25,14 +24,16 @@ typedef struct _Image
 	// empty.
 	
 	struct _Image*(*create)            ();
+#ifdef X11
 	struct _Image (*image_from_X11)    (XImage *);
+#endif
+#ifdef WAYLAND
 	struct _Image (*image_from_wayland)(struct wlr_output *);
+#endif
 	void          (*destroy)           (struct _Image*);
 } Image;
 
 void zoom_in(unsigned int state, long control_mask, Flashlight *flashlight, Camera *camera, Config config, Mouse mouse);
 void zoom_out(unsigned int state, long control_mask, Flashlight *flashlight, Camera *camera, Config config, Mouse mouse);
-
-WM get_WM();
 
 #endif // DOOMER_H

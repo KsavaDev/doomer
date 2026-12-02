@@ -29,14 +29,3 @@ void zoom_out(unsigned int state, long control_mask, Flashlight *flashlight, Cam
     camera->scale_pivot = mouse.curr;
   }
 }
-
-WM get_WM()
-{
-	char *wm = getenv("XDG_SESSION_TYPE");
-	printf("getenv(XDG_SESSION_TYPE): %s\n", wm);
-
-	if (strcmp(wm, "X11") == 0)
-		return X11;
-	if (strcmp(wm, "wayland") == 0)
-		return WAYLAND;
-}

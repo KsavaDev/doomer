@@ -523,3 +523,48 @@ void X_log(char *name, char *fmt, va_list ap)
 	vfprintf(stdout, fmt, ap);
 	fprintf(stdout, "\n");
 }
+
+void XApp_main(XApp *app)
+{
+	Display *display           = app->display;
+	Window window              = app->window;
+	short rate                 = app->rate;
+	X11_screenshot *screenshot = app->screenshot;
+	Atom delete_message        = app->delete_message;
+
+	GLuint vao            = app->gl_backend->vao;
+	GLuint vbo            = app->gl_backend->vbo;
+	GLuint texture        = app->gl_backend->texture;
+	GLuint shader_program = app->gl_backend->shader_program;
+
+  bool quitting = false;
+
+  Camera *camera = calloc(1, sizeof(Camera));
+  camera->scale = 1.0;
+  vec2f pos = get_cursor_position(display);
+
+  Mouse *mouse = calloc(1, sizeof(Mouse));
+  mouse->curr = pos;
+  mouse->prev = pos;
+  Flashlight *flashlight = calloc(1, sizeof(Flashlight));
+  flashlight->is_enabled = false;
+  flashlight->radius = 200.0;
+  bool mirror = false;
+
+  float dt = 1.0 / rate;
+  Window origin_window;
+  int revert_to_return;
+  XGetInputFocus(display, &origin_window, &revert_to_return);
+
+	XApp_event_loop(app, camera, mouse, flashlight, def_conf, dt, quitting, windowed, mirror);
+
+  printf("Freed allocated structures.\n");
+  XSetInputFocus(display, origin_window, RevertToParent, CurrentTime);
+  XSync(display, 0);
+
+
+  free(mouse);
+  free(camera);
+  free(flashlight);
+  XApp_destroy(app);
+}

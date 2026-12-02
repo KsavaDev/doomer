@@ -69,6 +69,8 @@ typedef struct _XApp
 	void							 (*client_message)				(XEvent, unsigned long, bool*);
 	void							 (*event_loop)						(struct _XApp*, Camera*, Mouse*, Flashlight*, Config, double, bool, bool, bool);
 
+	void							 (*main)									(struct _XApp*);
+
   void               (*draw)                  (XImage, Camera, Mouse, Flashlight, GLuint, GLuint, GLuint, vec2f, bool);
   int                (*error_handler)         (Display*, XErrorEvent*);
 
@@ -88,7 +90,8 @@ void				XApp_button_press_handler(XEvent event, Mouse *mouse, Camera *camera, Fl
 void				XApp_button_release_handler(XEvent event, Mouse *mouse);
 void				XApp_motion_notify_handler(XEvent event, Mouse *mouse, Camera *camera, short rate);
 void				XApp_client_message(XEvent event, unsigned long delete_message, bool *quitting);
-void XApp_event_loop(XApp *app, Camera *camera, Mouse *mouse, Flashlight *flashlight, Config def_conf, double dt, bool quitting, bool windowed, bool mirror);
+void				XApp_event_loop(XApp *app, Camera *camera, Mouse *mouse, Flashlight *flashlight, Config def_conf, double dt, bool quitting, bool windowed, bool mirror);
+void				XApp_main(XApp *app);
 void        XApp_draw(XImage image, Camera camera, Mouse mouse, Flashlight flashlight, GLuint shader_program, GLuint vao, GLuint texture, vec2f window_size, bool mirror);
 int         XApp_error_handler(Display *display, XErrorEvent *error_event);
 void        XApp_log(char *fmt, ...);
